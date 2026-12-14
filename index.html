@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>广告投放系统 · 素材数据打通演示</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-<script src="data.js?v=1"></script>
+<script src="data.js?v=2"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;font-size:14px;color:#303133;background:#f0f2f5}
@@ -18,7 +18,7 @@ a{color:#2f6bf5;text-decoration:none;cursor:pointer}
 .hpill{background:rgba(255,255,255,.12);border-radius:4px;padding:5px 12px}
 .side{position:fixed;top:46px;bottom:0;left:0;width:164px;background:#fff;border-right:1px solid #e6e8eb;overflow:auto;padding-top:8px}
 .mgroup{padding:11px 16px;color:#303133;font-size:14px;display:flex;justify-content:space-between}
-.mitem{margin:2px 8px;padding:10px 0 10px 26px;border-radius:6px;color:#606266;cursor:pointer;font-size:14px}
+.mitem{margin:2px 8px;padding:10px 0 10px 20px;white-space:nowrap;border-radius:6px;color:#606266;cursor:pointer;font-size:14px}
 .mitem:hover{background:#f2f6ff}
 .mitem.on{background:#2f6bf5;color:#fff}
 .mitem .new{font-size:11px;color:#e9453a;margin-left:4px}
@@ -287,7 +287,7 @@ function pageC(id){
   <div class="card"><div class="ptitle">各平台消耗与购买</div><table><thead><tr><th>平台</th><th>消耗($)</th><th>购买次数</th><th>购买成本($)</th></tr></thead><tbody>${plat.map(k=>`<tr><td>${k}</td><td class="num">${fmt(r.plat[k])}</td><td class="num">${r.platPurchase[k]}</td><td class="num">${r.platPurchase[k]?fmt(r.plat[k]/r.platPurchase[k]):'-'}</td></tr>`).join('')}</tbody></table>
   <div class="ptitle" style="margin-top:16px">同剧素材对比（${same.length} 条）</div><table><thead><tr><th>素材</th><th>开头</th><th>购买成本($)</th><th>诊断</th></tr></thead><tbody>${same.slice(0,6).map(x=>`<tr ${x.id===r.id?'style="background:#ecf2ff"':''}><td style="max-width:200px"><a onclick="go('C',${x.id})">${x.name}</a></td><td>${x.open.shot}/${x.open.line}</td><td class="num">${fmt(x.cpp)}</td><td><span class="tag ${DIAG_COLOR[x.diag]}">${x.diag}</span></td></tr>`).join('')}</tbody></table></div></div>`;
   const c=echarts.init(c1); charts.push(c);
-  c.setOption({tooltip:{trigger:'axis'},grid:{left:50,right:50,top:20,bottom:30},xAxis:{type:'category',data:r.daily.map(d=>d.date.slice(4,6)+'/'+d.date.slice(6))},
+  c.setOption({tooltip:{trigger:'axis'},grid:{left:50,right:50,top:40,bottom:30},xAxis:{type:'category',data:r.daily.map(d=>d.date.slice(4,6)+'/'+d.date.slice(6))},
     yAxis:[{type:'value',name:'消耗'},{type:'value',name:'购买成本'}],series:[{type:'bar',name:'消耗($)',data:r.daily.map(d=>d.spend.toFixed(2)),itemStyle:{color:'#8fb1fa'}},{type:'line',yAxisIndex:1,name:'购买成本($)',data:r.daily.map(d=>d.purchase?(d.spend/d.purchase).toFixed(2):null),itemStyle:{color:'#e9453a'},connectNulls:true}]});
 }
 
@@ -296,7 +296,7 @@ const DIMS={'生成方式':r=>r.mode,'素材来源':r=>r.source,'开头景别':r
 let FD={dim:'开头景别',lang:'',metric:'cpp'};
 function groupBy(list,fn){ const g={}; list.forEach(r=>{ let k=fn(r); if(k==null) return; (Array.isArray(k)?k:[k]).forEach(x=>(g[x]=g[x]||[]).push(r)); }); return g; }
 function pageD(){
-  const list=M().filter(r=>!FD.lang||r.lang===FD.lang); const all=agg(list.filter(r=>r.cpp));
+  const list=M().filter(r=>!FD.lang||r.lang===FD.lang); const all=agg(list);
   const g=groupBy(list,DIMS[FD.dim]); const rows=Object.entries(g).map(([k,v])=>Object.assign({k},agg(v))).sort((a,b)=>(a.cpp??1e9)-(b.cpp??1e9));
   main.innerHTML=`<div class="card"><div class="ptitle">标签效果看板</div><div class="psub">按标签分组，比较各组的购买成本和点击率。购买成本 = 组内消耗合计 ÷ 购买次数合计，点击率 = 点击合计 ÷ 展示合计，不取单条素材比率的平均。素材少于 ${RULE.minGroup} 条的分组结论仅供参考。</div>
   <div class="row"><div class="fitem"><label>分析维度</label><select id="ddim">${opts(Object.keys(DIMS),FD.dim)}</select></div><div class="fitem"><label>语言</label><select id="dlang">${opts(uniq('lang'),FD.lang,1)}</select></div><div class="fitem"><label>图表指标</label><select id="dmet"><option value="cpp" ${FD.metric==='cpp'?'selected':''}>购买成本</option><option value="ctr" ${FD.metric==='ctr'?'selected':''}>点击率</option><option value="spend" ${FD.metric==='spend'?'selected':''}>消耗</option></select></div></div></div>
@@ -327,7 +327,7 @@ function pageE(){
   <table><thead><tr><th>${tabKey[FE.tab]}</th><th>素材数</th><th>消耗($)</th><th>购买次数</th><th>购买成本($)</th><th>点击率</th><th>千次展示成本($)</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x.k}</td><td>${x.n}</td><td class="num">${fmt(x.spend)}</td><td class="num">${fmt0(x.purchase)}</td><td class="num">${fmt(x.cpp)}</td><td class="num">${pct(x.ctr)}</td><td class="num">${fmt(x.cpm)}</td></tr>`).join('')}</tbody></table></div>`;
   document.querySelectorAll('[data-t]').forEach(e=>e.onclick=()=>{FE.tab=e.dataset.t;pageE();});
   const c=echarts.init(c1); charts.push(c);
-  c.setOption({tooltip:{trigger:'axis'},grid:{left:60,right:50,top:20,bottom:30},xAxis:{type:'category',data:dk.map(d=>d.slice(4,6)+'/'+d.slice(6))},yAxis:[{type:'value'},{type:'value'}],
+  c.setOption({tooltip:{trigger:'axis'},grid:{left:60,right:50,top:40,bottom:30},xAxis:{type:'category',data:dk.map(d=>d.slice(4,6)+'/'+d.slice(6))},yAxis:[{type:'value'},{type:'value'}],
    series:[{type:'bar',name:'消耗($)',data:dk.map(d=>days[d].s.toFixed(2)),itemStyle:{color:'#8fb1fa'}},{type:'line',yAxisIndex:1,name:'购买成本($)',data:dk.map(d=>days[d].p?(days[d].s/days[d].p).toFixed(2):null),itemStyle:{color:'#e9453a'}}]});
 }
 
@@ -349,7 +349,7 @@ function buildSugg(){
 function pageF(){
   const S=buildSugg(); const st={'待评估':'t-gray','已采纳':'t-green','不采纳':'t-red'};
   main.innerHTML=`<div class="card"><div class="ptitle">提示词优化建议</div><div class="psub">素材平台按内置提示词产出素材。本页把投放数据里效果差异明显的标签整理成提示词修改方向，交给素材平台开发和提示词负责人评估。建议只在两组都有至少 ${RULE.minGroup} 条素材、购买成本相差 10% 以上时生成；数据只能说明相关，采纳后需要小批量对照验证。</div>
-  <div class="note">当前看不到素材平台的内置提示词原文，所以只给出修改方向和依据，不改写提示词本身。</div></div>
+  <div class="note">当前看不到素材平台的内置提示词原文，所以只给出修改方向和依据，不改写提示词本身。</div><button class="btn primary" id="fexp">导出建议表格</button></div>
   <div class="card">${S.length?S.map(s=>{const v=SUGG[s.key]||{status:'待评估',note:''}; return `<div class="sugg">
     <h4>${s.title} <span class="tag t-blue">影响：${s.area}</span> <span class="tag ${st[v.status]}">${v.status}</span></h4>
     <div class="reason">「${s.best.k}」购买成本 $${fmt(s.best.cpp)}（${s.best.n} 条，消耗 $${fmt0(s.best.spend)}），比「${s.worst.k}」的 $${fmt(s.worst.cpp)}（${s.worst.n} 条）低 ${s.d.toFixed(0)}%。<br>
@@ -357,6 +357,10 @@ function pageF(){
     全部分组：${s.all.map(x=>`${x.k} $${fmt(x.cpp)}（${x.n}条）`).join('；')}</div>
     <div class="row" style="margin-top:8px"><textarea id="n_${btoa(encodeURIComponent(s.key)).slice(0,12)}" rows="1" placeholder="备注（如：已和开发确认，下周调整）" style="flex:1">${v.note}</textarea>
     <button class="btn sm ok" data-k="${encodeURIComponent(s.key)}" data-v="已采纳">采纳</button><button class="btn sm no" data-k="${encodeURIComponent(s.key)}" data-v="不采纳">不采纳</button><button class="btn sm" data-k="${encodeURIComponent(s.key)}" data-v="待评估">重置</button></div></div>`}).join(''):'<div class="gray">当前标准下没有差异足够明显的分组。</div>'}</div>`;
+  fexp.onclick=()=>{ const rows=[['建议','影响的提示词部分','效果较好分组','购买成本','素材数','效果较差分组','购买成本','素材数','差异','状态','备注']];
+    S.forEach(s=>{const v=SUGG[s.key]||{status:'待评估',note:''}; rows.push([s.title,s.area,s.best.k,s.best.cpp.toFixed(2),s.best.n,s.worst.k,s.worst.cpp.toFixed(2),s.worst.n,s.d.toFixed(0)+'%',v.status,v.note]);});
+    const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
+    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='提示词优化建议.csv'; a.click(); toast('已导出'); };
   document.querySelectorAll('[data-k]').forEach(e=>e.onclick=()=>{ const k=decodeURIComponent(e.dataset.k); const n=document.getElementById('n_'+btoa(encodeURIComponent(k)).slice(0,12));
     SUGG[k]={status:e.dataset.v,note:n?n.value:''}; SS('sugg',SUGG); toast('已保存：'+e.dataset.v); pageF(); });
 }
