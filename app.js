@@ -4,10 +4,10 @@
 // ---------------- 工具与状态 ----------------
 const $=(s,r=document)=>r.querySelector(s), $$=(s,r=document)=>[...r.querySelectorAll(s)];
 const LS=k=>JSON.parse(localStorage.getItem('mi3_'+k)||'null'), SS=(k,v)=>localStorage.setItem('mi3_'+k,JSON.stringify(v));
-const DEF_RULE={minSpend:500,goodRatio:0.85,badRatio:1.3,ctrLowRatio:0.8,decayPct:30,minGroup:3};
-let RULE=Object.assign({},DEF_RULE,LS('rule')||{}); let RULE_LOG=LS('rulelog')||[]; let SUGG=LS('sugg')||{};
-const DIAGS=['继续放量','复刻','改开头','停止投放','衰减预警','继续观察','正常投放'];
-const DIAG_TAG={'继续放量':'success','复刻':'primary','改开头':'warning','停止投放':'danger','衰减预警':'warning','继续观察':'info','正常投放':'primary'};
+const DEF_RULE={minSpend:500,minDays:3,goodRatio:1.2,badRatio:0.7,ctrLowRatio:0.8,cpiHighRatio:1.3,decayPct:30,minGroup:3};
+let RULE=Object.assign({},DEF_RULE,LS('rule2')||{}); let RULE_LOG=LS('rulelog')||[]; let SUGG=LS('sugg')||{};
+const DIAGS=['违规待处理','继续放量','复刻','改开头','检查素材与剧是否一致','停止投放','衰减预警','继续观察','正常投放'];
+const DIAG_TAG={'违规待处理':'danger','检查素材与剧是否一致':'warning','继续放量':'success','复刻':'primary','改开头':'warning','停止投放':'danger','衰减预警':'warning','继续观察':'info','正常投放':'primary'};
 // 素材类型：与投放后台「素材类型」筛选项一致（演示按素材名称中的生成方式归类）
 const TYPE_OF=r=>r.mode==='人工剪辑'?'投放后台':r.mode==='AI裂变'?'AI裂变':r.mode==='AI文生图'?'AI文生图':r.mode.startsWith('AI二创')?'AI二创':'AI生成';
 const TYPES=['投放后台','AI生成','AI裂变','AI二创','AI文生图'];
@@ -27,22 +27,38 @@ const pct=v=>v==null||!isFinite(v)?'-':(v*100).toFixed(2)+'%';
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const median=a=>{const s=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); if(!s.length) return null; const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2;};
 function agg(l){const sp=l.reduce((a,b)=>a+b.spend,0),pu=l.reduce((a,b)=>a+b.purchase,0),im=l.reduce((a,b)=>a+b.impr,0),cl=l.reduce((a,b)=>a+b.clicks,0);return {n:l.length,spend:sp,purchase:pu,cpp:pu?sp/pu:null,ctr:im?cl/im:null};}
-function decayOf(r){const d=r.daily; if(d.length<10) return null; const A=x=>{const s=x.reduce((a,b)=>a+b.spend,0),p=x.reduce((a,b)=>a+b.purchase,0);return p?s/p:null;}; const a=A(d.slice(-7)),b=A(d.slice(-14,-7)); return a&&b?(a-b)/b*100:null;}
-function M(){return RAW.map(r=>Object.assign({},r,{type:TYPE_OF(r),cpp:r.purchase?r.spend/r.purchase:null,ctr:r.impr?r.clicks/r.impr:0,fspend:r.daily.reduce((a,b)=>a+b.spend,0)}));}
+// 衰减：近7天与前7天对比。有营收时比 ROI（下降为衰减），无营收时比购买成本（上升为衰减），统一返回"变差百分比"
+function decayOf(r){const d=r.daily; if(d.length<10) return null; const A=x=>{const s=x.reduce((a,b)=>a+b.spend,0),p=x.reduce((a,b)=>a+b.purchase,0),v=x.reduce((a,b)=>a+(b.revenue||0),0); return HAS_REV?(s?v/s:null):(p?s/p:null);}; const a=A(d.slice(-7)),b=A(d.slice(-14,-7)); if(!a||!b) return null; return HAS_REV?(b-a)/b*100:(a-b)/b*100;}
+const HAS_REV=RAW.some(r=>r.revenue!=null);   // 当前账号读不到营收，为 false，主指标自动改用购买成本
+const HAS_INS=RAW.some(r=>r.install!=null);
+function M(){return RAW.map(r=>{const days=r.daily.filter(d=>d.spend>0).length;
+  return Object.assign({},r,{type:TYPE_OF(r),cpp:r.purchase?r.spend/r.purchase:null,ctr:r.impr?r.clicks/r.impr:0,cpc:r.clicks?r.spend/r.clicks:null,
+    roi:r.revenue!=null&&r.spend?r.revenue/r.spend:null,cpi:r.install?r.spend/r.install:null,days,fspend:r.daily.reduce((a,b)=>a+b.spend,0)});});}
+// 主指标的"效率"：越大越好。ROI 直接用；没有营收时用 1/购买成本，使倍数含义一致
+const eff=r=>HAS_REV?r.roi:(r.cpp?1/r.cpp:null);
 function diagnose(list,rule=RULE){
-  const ok=list.filter(r=>r.spend>=rule.minSpend&&r.cpp), base={}, best={};
-  [...new Set(list.map(r=>r.lang))].forEach(l=>{let g=ok.filter(r=>r.lang===l); const own=g.length>=rule.minGroup; if(!own) g=ok; base[l]={cpp:median(g.map(r=>r.cpp)),ctr:median(g.map(r=>r.ctr)),n:g.length,own};});
-  ok.forEach(r=>{if(!best[r.drama]||r.cpp<best[r.drama].cpp) best[r.drama]=r;});
-  list.forEach(r=>{const b=base[r.lang],why=[]; let d; r.decay=decayOf(r);
-    if(r.spend<rule.minSpend||!r.cpp){d='继续观察'; why.push(`累计消耗 $${fmt(r.spend)}${r.cpp?'':'，暂无购买'}，未达到观察门槛 $${rule.minSpend}，先不下结论。`);}
-    else{const rc=r.cpp/b.cpp, rt=r.ctr/b.ctr;
-      why.push(`购买成本 $${fmt(r.cpp)}，是${b.own?r.lang:'全部'}素材中位数 $${fmt(b.cpp)} 的 ${(rc*100).toFixed(0)}%（比较样本 ${b.n} 条）。`);
-      why.push(`CTR ${pct(r.ctr)}，中位数 ${pct(b.ctr)}。`);
-      if(rc<=rule.goodRatio&&best[r.drama]&&best[r.drama].id===r.id){d='复刻';why.push('购买成本达标，且是同一部剧里购买成本最低的素材，建议按同样的剪法再做新版本。');}
-      else if(rc<=rule.goodRatio){d='继续放量';why.push(`购买成本低于中位数的 ${Math.round(rule.goodRatio*100)}%，可以继续加预算。`);}
-      else if(rc>=rule.badRatio&&rt<rule.ctrLowRatio){d='改开头';why.push(`购买成本偏高，且 CTR 低于中位数的 ${Math.round(rule.ctrLowRatio*100)}%，问题多半在开头，建议换开头片段后重做。`);}
-      else if(rc>=rule.badRatio){d='停止投放';why.push('购买成本偏高，但 CTR 正常，点进来的人没有购买，建议停止投放。');}
-      else if(r.decay!=null&&r.decay>rule.decayPct){d='衰减预警';why.push(`近7天购买成本比前7天上升 ${r.decay.toFixed(0)}%，超过 ${rule.decayPct}%，建议准备替换素材。`);}
+  const ready=r=>r.spend>=rule.minSpend&&r.days>=rule.minDays&&eff(r)!=null;
+  const ok=list.filter(ready), best={};
+  const baseOf=r=>{ // 同剧同媒体 → 同语言同媒体 → 全部
+    let g=ok.filter(x=>x.drama===r.drama), lvl='同剧';
+    if(g.length<rule.minGroup){g=ok.filter(x=>x.lang===r.lang); lvl='同语言';}
+    if(g.length<rule.minGroup){g=ok; lvl='全部';}
+    return {eff:median(g.map(eff)),cpp:median(g.map(x=>x.cpp)),roi:median(g.map(x=>x.roi)),ctr:median(g.map(x=>x.ctr)),cpc:median(g.map(x=>x.cpc)),cpi:median(g.map(x=>x.cpi)),n:g.length,lvl};};
+  ok.forEach(r=>{if(!best[r.drama]||eff(r)>eff(best[r.drama])) best[r.drama]=r;});
+  const main=HAS_REV?'ROI':'购买成本';
+  list.forEach(r=>{const why=[]; let d; r.decay=decayOf(r); const b=baseOf(r); r.base=b;
+    if(r.illegal>=1){d='违规待处理'; why.push(`违规广告数 ${r.illegal}，先处理违规。违规数不按投放日期统计，只作提醒，不参与好坏判断。`);}
+    if(!d&&!ready(r)){d='继续观察'; why.push(`累计消耗 $${fmt(r.spend)}，有消耗天数 ${r.days} 天${eff(r)==null?'，暂无'+(HAS_REV?'营收':'购买'):''}；需达到 $${rule.minSpend} 且 ${rule.minDays} 天才下结论。`);}
+    if(!d){ const re=eff(r)/b.eff, rt=r.ctr/b.ctr, rci=(r.cpi&&b.cpi)?r.cpi/b.cpi:null;
+      why.push(HAS_REV?`ROI ${pct(r.roi)}，是${b.lvl}素材中位数 ${pct(b.roi)} 的 ${(re*100).toFixed(0)}%（比较样本 ${b.n} 条）。`
+                      :`购买成本 $${fmt(r.cpp)}，是${b.lvl}素材中位数 $${fmt(b.cpp)} 的 ${(r.cpp/b.cpp*100).toFixed(0)}%（比较样本 ${b.n} 条；营收暂不可读，用购买成本代替 ROI）。`);
+      why.push(`CTR ${pct(r.ctr)}，中位数 ${pct(b.ctr)}；单次点击成本 $${fmt(r.cpc)}，中位数 $${fmt(b.cpc)}。`);
+      if(re>=rule.goodRatio&&best[r.drama]&&best[r.drama].id===r.id){d='复刻';why.push(`${main}达标，且是同一部剧里${main}最好的素材，建议按同样的剪法再做新版本。`);}
+      else if(re>=rule.goodRatio){d='继续放量';why.push(`${main}好于基准的 ${rule.goodRatio} 倍，可以继续加预算。`);}
+      else if(re<=rule.badRatio&&rt<rule.ctrLowRatio){d='改开头';why.push(`${main}偏差，且 CTR 低于基准的 ${rule.ctrLowRatio} 倍，用户在点击这一步就流失了，建议换开头后重做。`);}
+      else if(re<=rule.badRatio&&rci!=null&&rci>rule.cpiHighRatio){d='检查素材与剧是否一致';why.push(`点击正常，但安装成本是基准的 ${rci.toFixed(2)} 倍，用户点了不安装，可能素材内容和剧对不上。`);}
+      else if(re<=rule.badRatio){d='停止投放';why.push(`${main}偏差，点击${HAS_INS?'和安装':''}正常，用户进来了但不付费，改素材作用有限，建议停止投放。${HAS_INS?'':'（安装数据暂不可读，未判断安装环节）'}`);}
+      else if(r.decay!=null&&r.decay>rule.decayPct){d='衰减预警';why.push(`近7天${main}比前7天变差 ${r.decay.toFixed(0)}%，超过 ${rule.decayPct}%，建议准备替换素材。`);}
       else{d='正常投放';why.push('各项指标在正常范围内。');}}
     r.diag=d; r.why=why;});
   return list;
@@ -240,6 +256,12 @@ function dialog(title,body,foot,width=640){
 function closeDialog(){ $$('.demo-dialog,.demo-dmodal').forEach(e=>e.remove()); }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDialog();closeDrawer();closePop();}});
 const miniTable=(head,rows)=>`<div class="el-table el-table--fit el-table--border el-table--small demo-mini"><table cellspacing="0" cellpadding="0" border="0" style="width:100%"><thead><tr>${head.map(h=>`<th class="el-table__cell is-leaf"><div class="cell">${h}</div></th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr class="el-table__row ${r._on?'current-row':''}">${r.map(c=>`<td class="el-table__cell"><div class="cell">${c}</div></td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+function coreTable(r){const b=r.base, NA='<span style="color:#94a3b8">暂无权限</span>';
+  const row=(k,v,bv,f,better)=>{let diff='-'; if(v!=null&&bv){const x=(v/bv-1)*100; const good=better==='high'?x>=0:x<=0; diff=`<span style="color:${good?'#059669':'#dc2626'}">${x>0?'+':''}${x.toFixed(0)}%</span>`;} return [k,v==null?NA:f(v),bv==null?(v==null?NA:'-'):f(bv),diff];};
+  return miniTable(['指标','本素材','基准','差异'],[
+   row('ROI',r.roi,b.roi,pct,'high'),row('营收($)',r.revenue,null,fmt),row('总消耗($)',r.spend,null,fmt),
+   row('CTR',r.ctr,b.ctr,pct,'high'),row('单次点击成本($)',r.cpc,b.cpc,fmt,'low'),row('安装成本($)',r.cpi,b.cpi,fmt,'low'),
+   row('购买成本($)',r.cpp,b.cpp,fmt,'low'),row('购买次数',r.purchase,null,int),row('使用率',r.useRate??null,null,pct),row('违规广告数',r.illegal,null,int)]);}
 function openDetail(id){
   const list=diagnose(M()); const r=list.find(x=>x.id===id); if(!r) return;
   const same=list.filter(x=>x.drama===r.drama).sort((a,b)=>(a.cpp??1e9)-(b.cpp??1e9));
@@ -254,7 +276,7 @@ function openDetail(id){
      <div class="demo-diagbox"><span class="el-tag el-tag--${DIAG_TAG[r.diag]} el-tag--small el-tag--light" style="font-weight:600">诊断结果：${r.diag}</span><ul>${r.why.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>
      <div class="demo-kvs">${kv('素材类型',r.type)}${kv('创建人',esc(r.creator))}${kv('指派人',esc(r.assign||'-'))}${kv('所属短剧',esc(r.drama))}${kv('语言',r.lang)}${kv('企业',r.company)}${kv('创建时间',r.created)}${kv('素材平台对应',link)}</div>
     </div></div>
-   <div class="demo-stat4">${[['总消耗($)',fmt(r.spend)],['购买次数',int(r.purchase)],['购买成本($)',fmt(r.cpp)],['CTR',pct(r.ctr)]].map(k=>`<div><span>${k[0]}</span><b>${k[1]}</b></div>`).join('')}</div>
+   <div class="demo-sec">核心数据<small>与基准（${r.base.lvl}素材中位数，${r.base.n} 条）对比</small></div>${coreTable(r)}
    <div class="demo-sec">近30天脸书每日表现<small>柱：每日消耗；线：每日购买成本${r.decay!=null?`。近7天购买成本较前7天 ${r.decay>0?'+':''}${r.decay.toFixed(0)}%`:''}</small></div><div id="dchart" style="height:230px"></div>
    <div class="demo-sec">各平台消耗与购买</div>${miniTable(['平台','消耗($)','购买次数','购买成本($)'],plat.map(k=>[k,fmt(r.plat[k]),int(r.platPurchase[k]),r.platPurchase[k]?fmt(r.plat[k]/r.platPurchase[k]):'-']))}
    <div class="demo-sec">同剧素材对比<small>${same.length} 条，按购买成本从低到高</small></div>${miniTable(['素材','素材类型','购买成本($)','诊断结果'],same.slice(0,6).map(x=>{const a=[`<a class="el-link el-link--primary" data-sw="${x.id}">${esc(x.name)}</a>`,x.type,fmt(x.cpp),`<span class="el-tag el-tag--${DIAG_TAG[x.diag]} el-tag--mini el-tag--light">${x.diag}</span>`]; a._on=x.id===r.id; return a;}))}
@@ -264,9 +286,12 @@ function openDetail(id){
   c.setOption({tooltip:{trigger:'axis'},grid:{left:48,right:48,top:30,bottom:26},xAxis:{type:'category',data:r.daily.map(d=>d.date.slice(4,6)+'/'+d.date.slice(6)),axisLabel:{fontSize:11,color:'#64748b'}},yAxis:[{type:'value',name:'消耗',axisLabel:{fontSize:11}},{type:'value',name:'购买成本',axisLabel:{fontSize:11}}],
     series:[{type:'bar',name:'消耗($)',data:r.daily.map(d=>d.spend.toFixed(2)),itemStyle:{color:'#93b8f4'}},{type:'line',yAxisIndex:1,name:'购买成本($)',data:r.daily.map(d=>d.purchase?(d.spend/d.purchase).toFixed(2):null),itemStyle:{color:'#ef4444'},connectNulls:true,symbolSize:4}]});
 }
-const RF=[['minSpend','观察门槛：累计消耗达到（美元）','低于此值标为「继续观察」'],['goodRatio','达标线：购买成本 ≤ 中位数 ×','低于此倍数为「继续放量」，同剧最低者为「复刻」'],['badRatio','偏高线：购买成本 ≥ 中位数 ×','高于此倍数判定为偏高'],['ctrLowRatio','CTR 偏低：CTR < 中位数 ×','偏高且 CTR 偏低为「改开头」，否则为「停止投放」'],['decayPct','衰减预警：近7天购买成本上升超过（%）','与前7天相比'],['minGroup','最少样本：比较组素材数不少于','不足时改用全部素材的中位数']];
+const RF=[['minSpend','观察门槛：累计消耗达到（美元）','未达到标为「继续观察」'],['minDays','观察天数：有消耗天数不少于（天）','未达到标为「继续观察」'],
+ ['goodRatio','达标线：ROI ≥ 基准 ×','达到为「继续放量」，同剧最好者为「复刻」'],['badRatio','偏差线：ROI ≤ 基准 ×','低于此倍数判定为偏差'],
+ ['ctrLowRatio','CTR 偏低：CTR < 基准 ×','偏差且 CTR 偏低为「改开头」'],['cpiHighRatio','安装成本偏高：安装成本 > 基准 ×','偏差、CTR 正常但安装成本偏高为「检查素材与剧是否一致」'],
+ ['decayPct','衰减预警：近7天比前7天变差超过（%）','与前7天相比'],['minGroup','最少样本：比较组素材数不少于','同剧不足时改用同语言，再不足用全部']];
 function openRule(){
-  const w=dialog('判断标准',`<div class="demo-tip">以下为演示默认值，正式数值需素材方和投手在需求文档「待确认表格」中共同确认。中位数按同语言、消耗达到观察门槛的素材计算。</div>
+  const w=dialog('判断标准',`<div class="demo-tip">以下为演示默认值，正式数值需素材方和投手在需求文档「待确认表格」中共同确认。基准为同剧同媒体素材的中位数，同剧不足时依次改用同语言、全部素材。当前账号读不到营收和安装，演示中主指标用购买成本代替 ROI（倍数按效率换算，含义不变），安装环节暂不判断。</div>
    <form class="el-form el-form--label-left">${RF.map(x=>`<div class="el-form-item el-form-item--small"><label class="el-form-item__label" style="width:250px">${x[1]}</label><div class="el-form-item__content" style="margin-left:250px;display:flex;align-items:center;gap:10px"><div class="el-input el-input--small" style="width:110px"><input type="number" step="any" class="el-input__inner" id="r_${x[0]}" value="${RULE[x[0]]}"></div><span style="color:#94a3b8;font-size:12px">${x[2]}</span></div></div>`).join('')}</form>
    <div class="demo-tip demo-tip--blue" id="rprev"></div>${RULE_LOG.length?`<div style="margin-top:10px;color:#64748b;font-size:12px;line-height:20px">修改记录：<br>${RULE_LOG.slice(-5).reverse().map(l=>`版本 ${l.v} · ${l.t} · developer`).join('<br>')}</div>`:''}`,
    `<button type="button" class="el-button el-button--default el-button--small" id="rreset"><span>恢复默认</span></button><button type="button" class="el-button el-button--default el-button--small" id="rcancel"><span>取消</span></button><button type="button" class="el-button el-button--primary el-button--small" id="rsave"><span>保存</span></button>`,720);
@@ -275,7 +300,7 @@ function openRule(){
   prev(); RF.forEach(x=>$('#r_'+x[0],w).oninput=prev);
   $('#rcancel',w).onclick=closeDialog;
   $('#rreset',w).onclick=()=>{RF.forEach(x=>$('#r_'+x[0],w).value=DEF_RULE[x[0]]); prev();};
-  $('#rsave',w).onclick=()=>{RULE=read(); SS('rule',RULE); RULE_LOG.push({v:RULE_LOG.length+1,t:new Date().toLocaleString('zh-CN',{hour12:false})}); SS('rulelog',RULE_LOG); closeDialog(); message('已保存，诊断结果已重新计算'); render();};
+  $('#rsave',w).onclick=()=>{RULE=read(); SS('rule2',RULE); RULE_LOG.push({v:RULE_LOG.length+1,t:new Date().toLocaleString('zh-CN',{hour12:false})}); SS('rulelog',RULE_LOG); closeDialog(); message('已保存，诊断结果已重新计算'); render();};
 }
 
 // ---------------- 页面二：提示词优化建议（按素材分类） ----------------
@@ -296,9 +321,9 @@ function buildSugg(c,L,a,all,list){
     return out;
   }
   out.push({t:'整体表现',x:`该类素材 ${a.n} 条，购买成本 $${fmt(a.cpp)}，是全部素材的 ${(rc*100).toFixed(0)}%；CTR ${pct(a.ctr)}，全部素材为 ${pct(all.ctr)}。`});
-  if(rc>=RULE.badRatio&&rt<RULE.ctrLowRatio) out.push({t:'优化方向：开头',x:'购买成本偏高且 CTR 偏低，点击环节先流失，建议优先调整提示词中开头片段的选取规则。（方向为推断，需小批量对照验证）'});
-  else if(rc>=RULE.badRatio) out.push({t:'优化方向：转化',x:'购买成本偏高但 CTR 不低，用户点进来后没有购买，建议检查提示词中片段与正片的衔接、结尾引导。（方向为推断，需小批量对照验证）'});
-  else if(rc<=RULE.goodRatio) out.push({t:'保持并放量',x:'购买成本低于全部素材，建议保持当前提示词，优先增加该类素材的产出。'});
+  if(rc>=1/RULE.badRatio&&rt<RULE.ctrLowRatio) out.push({t:'优化方向：开头',x:'购买成本偏高且 CTR 偏低，点击环节先流失，建议优先调整提示词中开头片段的选取规则。（方向为推断，需小批量对照验证）'});
+  else if(rc>=1/RULE.badRatio) out.push({t:'优化方向：转化',x:'购买成本偏高但 CTR 不低，用户点进来后没有购买，建议检查提示词中片段与正片的衔接、结尾引导。（方向为推断，需小批量对照验证）'});
+  else if(rc<=1/RULE.goodRatio) out.push({t:'保持并放量',x:'购买成本低于全部素材，建议保持当前提示词，优先增加该类素材的产出。'});
   else out.push({t:'表现持平',x:'购买成本与全部素材接近，暂无明确的修改方向。'});
   const g1=groupCmp(L,r=>r.durBucket,2); if(g1) out.push({t:'目标时长',x:`时长「${g1.b.k}」购买成本 $${fmt(g1.b.cpp)}（${g1.b.n} 条），比「${g1.w.k}」的 $${fmt(g1.w.cpp)}（${g1.w.n} 条）低 ${g1.d.toFixed(0)}%，建议提示词的目标时长向「${g1.b.k}」调整。`});
   const g2=groupCmp(L,r=>r.size,2); if(g2) out.push({t:'输出尺寸',x:`尺寸 ${g2.b.k} 购买成本 $${fmt(g2.b.cpp)}（${g2.b.n} 条），比 ${g2.w.k} 的 $${fmt(g2.w.cpp)}（${g2.w.n} 条）低 ${g2.d.toFixed(0)}%，建议输出规格优先 ${g2.b.k}。`});
