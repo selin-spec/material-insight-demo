@@ -1,0 +1,55 @@
+/* 演示新增部分的样式，尽量沿用投放后台现有组件 */
+.demo-roi{gap:8px!important;padding:0 8px!important;font-size:12px}
+.demo-roi__l{opacity:.85}
+.demo-roi__p{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.1);border-radius:5px;padding:2px 7px}
+.demo-roi__p>i:first-child{width:6px;height:6px;border-radius:50%;display:inline-block}
+.demo-roi__p b{font-weight:600}
+.demo-co{gap:10px!important;padding:0 12px!important;margin-right:8px}
+.demo-bell{position:relative;width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.12);display:inline-flex!important;align-items:center;justify-content:center;margin-right:6px;color:#fff;font-size:15px}
+.demo-bell em{position:absolute;top:-5px;right:-7px;background:#f5222d;color:#fff;font-style:normal;font-size:10px;border-radius:9px;padding:0 5px;line-height:15px;border:1px solid #091550}
+.demo-badge{display:inline-flex;align-items:center;gap:3px;margin-left:8px;background:#fde8e8;color:#f5222d;border-radius:9px;font-size:11px;line-height:16px;padding:0 7px;font-weight:500}
+.demo-badge:before{content:'';width:5px;height:5px;border-radius:50%;background:#f5222d}
+.demo-new-field .el-input__inner{border-color:#fbc4c4}
+th.demo-new-col,td.demo-new-col{background:#fff8f7!important}
+.el-table__body tr:hover>td.demo-new-col{background:#fff0ee!important}
+.demo-diag-bar{display:inline-flex;align-items:center;flex-wrap:wrap;margin-left:16px;font-size:12px;color:#475569}
+.demo-diag-bar__t{margin-right:6px;font-weight:500}
+.el-table .material-insight-preview-info .ellipsis{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;max-width:120px;word-break:break-all}
+.el-table .material-insight-preview-info .el-tag{max-width:120px;overflow:hidden;text-overflow:ellipsis;vertical-align:top}
+.el-select-dropdown.el-popper{margin-top:0}
+.demo-drawer .el-drawer__header{margin-bottom:16px;font-size:16px;font-weight:600;color:#0f172a}
+.demo-drawer .el-drawer__body{overflow:auto}
+.demo-diagbox{background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px;margin-bottom:12px}
+.demo-diagbox ul{margin:8px 0 0;padding-left:16px;color:#475569;font-size:12px;line-height:20px}
+.demo-kvs{display:grid;grid-template-columns:1fr;row-gap:6px}
+.demo-kv{display:flex;font-size:12px;line-height:18px}
+.demo-kv span{width:84px;flex:none;color:#64748b}
+.demo-kv b{font-weight:400;color:#0f172a}
+.demo-stat4{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:16px}
+.demo-stat4>div{background:#f8fafc;border:1px solid #e5e7eb;border-radius:8px;padding:10px 12px}
+.demo-stat4 span{display:block;color:#64748b;font-size:12px}
+.demo-stat4 b{display:block;font-size:18px;color:#0f172a;margin-top:4px;font-weight:600}
+.demo-sec{font-size:14px;font-weight:600;color:#0f172a;margin:18px 0 8px}
+.demo-sec small{font-weight:400;color:#94a3b8;font-size:12px;margin-left:8px}
+.demo-mini{border-radius:8px}
+.demo-mini th{background:#f5f7fa!important}
+.demo-mini .el-table__row.current-row td{background:#ecf5ff}
+.demo-tip{background:#fff7e6;border:1px solid #ffe7ba;color:#ad6800;border-radius:8px;padding:8px 12px;font-size:12px;line-height:20px;margin-bottom:12px}
+.demo-tip--blue{background:#f0f7ff;border-color:#cfe3ff;color:#1a73e8;margin:6px 0 0}
+.demo-dialog .el-form-item{margin-bottom:12px}
+.demo-prompt-page{padding:20px}
+.demo-pcard{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px 18px 14px;margin-bottom:20px}
+.demo-pfilter{display:flex;align-items:center;gap:12px}
+.demo-pfilter .el-form-item{margin-bottom:8px}
+.demo-ptable{border-radius:12px}
+.demo-ptable td{vertical-align:top}
+.demo-sg{line-height:20px;margin-bottom:6px;color:#334155}
+.demo-sg .el-tag{margin-right:4px}
+.demo-co{background:transparent!important;color:#fff!important;border:1px solid rgba(255,255,255,.28)!important}
+.demo-co span{color:#fff}
+.el-table__header-wrapper th:last-child,.el-table__body-wrapper td:last-child{position:sticky;right:0;z-index:3;background:#fff;box-shadow:-6px 0 8px -6px rgba(15,23,42,.18)}
+.el-table__header-wrapper th:last-child{background:#f5f7fa}
+.el-table__body tr:hover>td:last-child{background:#f5f7fa}
+.el-table__header-wrapper th.gutter{display:none}
+.sidebar-container li.el-menu-item.is-active[data-page] *{color:#fff!important}
+.demo-pfwrap{margin-bottom:20px}
