@@ -3,9 +3,9 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>广告投放系统 · 素材数据打通演示</title>
+<title>广告投放系统 · 素材洞察（新）改造演示</title>
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
-<script src="data.js?v=2"></script>
+<script src="data.js?v=3"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"PingFang SC","Microsoft YaHei",Arial,sans-serif;font-size:14px;color:#303133;background:#f0f2f5}
@@ -83,79 +83,80 @@ textarea{width:100%;border:1px solid #dcdfe6;border-radius:4px;padding:6px 8px;f
 .tabs{display:flex;gap:24px;border-bottom:1px solid #ebeef5;margin-bottom:12px}
 .tabs div{padding:8px 0;cursor:pointer;color:#606266}
 .tabs div.on{color:#2f6bf5;border-bottom:2px solid #2f6bf5}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:760px;max-width:92vw;background:#fff;z-index:60;box-shadow:-4px 0 16px rgba(0,0,0,.12);transform:translateX(100%);transition:transform .2s;display:flex;flex-direction:column}
+.drawer.show{transform:none}
+.drawer .dhead{flex:none}
+.drawer .dbody{flex:1;overflow:auto}
+.dmask{position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:55;display:none}
+.dmask.show{display:block}
+.newmark{display:inline-block;font-size:10px;color:#fff;background:#e9453a;border-radius:3px;padding:0 4px;line-height:15px;margin-left:4px;vertical-align:1px;font-weight:400}
+th.newcol{background:#fff4f2}
+td.newcol{background:#fffaf9}
+.legend{font-size:12px;color:#909399;margin-left:auto;display:flex;align-items:center;gap:4px}
+.sec{font-size:14px;font-weight:600;margin:18px 0 10px}
 </style>
 </head>
 <body>
 <div class="header">
   <div class="logo"><i>投</i>广告投放系统</div>
-  <div class="htitle" id="htitle">素材洞察（诊断）</div>
+  <div class="htitle">素材洞察（新）</div>
   <div class="hright"><span class="hpill">全部企业</span><span class="hpill">演示数据：投放后台真实数据（姓名已替换）</span></div>
 </div>
 <div class="side">
   <div class="mgroup">素材管理 <span>⌃</span></div>
-  <div class="mitem" data-p="A">素材洞察（诊断）<span class="new">新</span></div>
-  <div class="mitem" data-p="B">素材标签<span class="new">新</span></div>
-  <div class="mitem" data-p="D">标签效果看板<span class="new">新</span></div>
-  <div class="mitem" data-p="E">素材数据<span class="new">新</span></div>
-  <div class="mitem" data-p="F">提示词优化建议<span class="new">新</span></div>
-  <div class="mitem" data-p="G">素材对照表<span class="new">新</span></div>
-  <div class="mitem" data-p="S">判断标准设置<span class="new">新</span></div>
+  <div class="mitem" style="cursor:default">素材库</div>
+  <div class="mitem on">素材洞察（新）</div>
 </div>
 <div class="main" id="main"></div>
 <div class="mask" id="mask"><div class="dialog" id="dialog"></div></div>
+<div class="dmask" id="dmask"></div>
+<div class="drawer" id="drawer"></div>
 <div class="toast" id="toast"></div>
 <script>
 // ---------------- 状态与存储 ----------------
-const LS = k => JSON.parse(localStorage.getItem('qt_'+k) || 'null');
-const SS = (k,v) => localStorage.setItem('qt_'+k, JSON.stringify(v));
+const LS = k => JSON.parse(localStorage.getItem('qt2_'+k) || 'null');
+const SS = (k,v) => localStorage.setItem('qt2_'+k, JSON.stringify(v));
 const DEF_RULE = {minSpend:500, goodRatio:0.85, badRatio:1.3, ctrLowRatio:0.8, decayPct:30, minGroup:3};
 let RULE = Object.assign({}, DEF_RULE, LS('rule')||{});
-let TAGEDIT = LS('tagedit') || {};      // id -> {shot,line,badges,manualKw}
-let MAPSTATE = LS('map') || {};         // id -> 'ok' | 'no'
-let SUGG = LS('sugg') || {};            // key -> {status, note}
-const SHOTS=['人物特写','中近景人物','多人场景','道具动作特写','场景空镜','全屏文字叙述'];
-const LINES=['冲突质问','独白自述','悬念','日常对话','无台词'];
-const BADGES=['剧名角标','热门或免费角标','倒计时角标','点击观看引导','顶部剧情文案'];
-const KWS=['剧情前置','首发','优化版','新画面','倒计时','清水版','小尺度','字幕素材'];
+let RULE_LOG = LS('rulelog') || [];
 const DIAG_COLOR={'继续放量':'t-green','复刻':'t-purple','改开头':'t-orange','停止投放':'t-red','衰减预警':'t-orange','继续观察':'t-gray','正常投放':'t-blue'};
+// 素材类型：与投放后台现有「素材类型」筛选项的选项一致
+const TYPE_OF = r => r.mode==='人工剪辑' ? '投放后台' : r.mode==='AI裂变' ? 'AI裂变' : r.mode==='AI文生图' ? 'AI文生图' : r.mode.startsWith('AI二创') ? 'AI二创' : 'AI生成';
+const TYPES=['投放后台','AI生成','AI裂变','AI二创','AI文生图'];
 
-function M(){ // 合并人工修改后的素材列表并计算指标
+function M(){
   return RAW.map(r=>{
-    const e = TAGEDIT[r.id];
-    const open = e ? Object.assign({}, r.open, e.open) : r.open;
-    const kw = e && e.manualKw ? e.manualKw : r.manualKw;
     const cpp = r.purchase ? r.spend/r.purchase : null;
     const ctr = r.impr ? r.clicks/r.impr : 0;
     const cpm = r.impr ? r.spend/r.impr*1000 : 0;
-    return Object.assign({}, r, {open, manualKw:kw, edited:!!e, cpp, ctr, cpm});
+    return Object.assign({}, r, {type:TYPE_OF(r), cpp, ctr, cpm});
   });
 }
 const median = a => { const s=a.filter(x=>x!=null&&isFinite(x)).sort((x,y)=>x-y); if(!s.length) return null; const m=Math.floor(s.length/2); return s.length%2?s[m]:(s[m-1]+s[m])/2; };
 function agg(list){ const sp=list.reduce((a,b)=>a+b.spend,0), pu=list.reduce((a,b)=>a+b.purchase,0), im=list.reduce((a,b)=>a+b.impr,0), cl=list.reduce((a,b)=>a+b.clicks,0);
-  return {n:list.length, spend:sp, purchase:pu, cpp:pu?sp/pu:null, ctr:im?cl/im:0, cpm:im?sp/im*1000:0, impr:im, clicks:cl}; }
+  return {n:list.length, spend:sp, purchase:pu, cpp:pu?sp/pu:null, ctr:im?cl/im:0, impr:im, clicks:cl}; }
 function decayOf(r){ const d=r.daily; if(d.length<10) return null; const last=d.slice(-7), prev=d.slice(-14,-7);
   const a=agg(last.map(x=>({spend:x.spend,purchase:x.purchase,impr:0,clicks:0}))), b=agg(prev.map(x=>({spend:x.spend,purchase:x.purchase,impr:0,clicks:0})));
   if(!a.cpp||!b.cpp) return null; return (a.cpp-b.cpp)/b.cpp*100; }
-function diagnose(list){
-  // 比较基准：同语言素材的购买成本中位数和点击率中位数（达到观察门槛的素材）
+function diagnose(list, rule=RULE){
   const base={};
-  const ok=list.filter(r=>r.spend>=RULE.minSpend&&r.cpp);
-  [...new Set(list.map(r=>r.lang))].forEach(l=>{ let g=ok.filter(r=>r.lang===l); if(g.length<RULE.minGroup) g=ok; base[l]={cpp:median(g.map(r=>r.cpp)), ctr:median(g.map(r=>r.ctr)), n:g.length, own:ok.filter(r=>r.lang===l).length>=RULE.minGroup}; });
+  const ok=list.filter(r=>r.spend>=rule.minSpend&&r.cpp);
+  [...new Set(list.map(r=>r.lang))].forEach(l=>{ let g=ok.filter(r=>r.lang===l); const own=g.length>=rule.minGroup; if(!own) g=ok; base[l]={cpp:median(g.map(r=>r.cpp)), ctr:median(g.map(r=>r.ctr)), n:g.length, own}; });
   const bestByDrama={};
   ok.forEach(r=>{ if(!bestByDrama[r.drama]||r.cpp<bestByDrama[r.drama].cpp) bestByDrama[r.drama]=r; });
   list.forEach(r=>{
     const b=base[r.lang]; const why=[]; let d;
     const decay=decayOf(r); r.decay=decay;
-    if(r.spend<RULE.minSpend||!r.cpp){ d='继续观察'; why.push(`消耗 $${fmt(r.spend)}${r.cpp?'':'，暂无购买'}，未达到观察门槛 $${RULE.minSpend}，先不下结论。`); }
+    if(r.spend<rule.minSpend||!r.cpp){ d='继续观察'; why.push(`消耗 $${fmt(r.spend)}${r.cpp?'':'，暂无购买'}，未达到观察门槛 $${rule.minSpend}，先不下结论。`); }
     else{
       const rc=r.cpp/b.cpp, rt=r.ctr/b.ctr;
       why.push(`购买成本 $${fmt(r.cpp)}，是${b.own?r.lang:'全部'}素材中位数 $${fmt(b.cpp)} 的 ${(rc*100).toFixed(0)}%（比较样本 ${b.n} 条）。`);
       why.push(`点击率 ${pct(r.ctr)}，中位数 ${pct(b.ctr)}。`);
-      if(rc<=RULE.goodRatio && bestByDrama[r.drama]&&bestByDrama[r.drama].id===r.id){ d='复刻'; why.push('购买成本达标，且是同一部剧里购买成本最低的素材，建议用同样的开头和结构再做新版本。'); }
-      else if(rc<=RULE.goodRatio){ d='继续放量'; why.push(`购买成本低于中位数的 ${RULE.goodRatio*100}%，可以继续加预算。`); }
-      else if(rc>=RULE.badRatio && rt<RULE.ctrLowRatio){ d='改开头'; why.push(`购买成本偏高，且点击率低于中位数的 ${RULE.ctrLowRatio*100}%，问题多半在开头没吸引点击，建议换开头片段后重做。`); }
-      else if(rc>=RULE.badRatio){ d='停止投放'; why.push('购买成本偏高，但点击率正常，说明点进来的人没有购买，换开头作用有限，建议停止投放。'); }
-      else if(decay!=null && decay>RULE.decayPct){ d='衰减预警'; why.push(`近7天购买成本比前7天上升 ${decay.toFixed(0)}%，超过 ${RULE.decayPct}%，建议准备替换素材。`); }
+      if(rc<=rule.goodRatio && bestByDrama[r.drama]&&bestByDrama[r.drama].id===r.id){ d='复刻'; why.push('购买成本达标，且是同一部剧里购买成本最低的素材，建议按同样的剪法再做新版本。'); }
+      else if(rc<=rule.goodRatio){ d='继续放量'; why.push(`购买成本低于中位数的 ${rule.goodRatio*100}%，可以继续加预算。`); }
+      else if(rc>=rule.badRatio && rt<rule.ctrLowRatio){ d='改开头'; why.push(`购买成本偏高，且点击率低于中位数的 ${rule.ctrLowRatio*100}%，问题多半在开头没吸引点击，建议换开头片段后重做。`); }
+      else if(rc>=rule.badRatio){ d='停止投放'; why.push('购买成本偏高，但点击率正常，说明点进来的人没有购买，换开头作用有限，建议停止投放。'); }
+      else if(decay!=null && decay>rule.decayPct){ d='衰减预警'; why.push(`近7天购买成本比前7天上升 ${decay.toFixed(0)}%，超过 ${rule.decayPct}%，建议准备替换素材。`); }
       else { d='正常投放'; why.push('各项指标在正常范围内。'); }
     }
     r.diag=d; r.why=why;
@@ -166,238 +167,106 @@ const fmt = v => v==null?'-':Number(v).toLocaleString('zh-CN',{minimumFractionDi
 const fmt0 = v => v==null?'-':Math.round(v).toLocaleString('zh-CN');
 const pct = v => v==null?'-':(v*100).toFixed(2)+'%';
 function toast(t){const e=document.getElementById('toast');e.textContent=t;e.style.display='block';clearTimeout(e._t);e._t=setTimeout(()=>e.style.display='none',1600);}
-function tagsHtml(r,showOpen=true){ let h=`<span class="tag t-blue">${r.mode}</span>`; r.manualKw.forEach(k=>h+=`<span class="tag t-purple">${k}</span>`);
-  if(showOpen){ h+=`<span class="tag t-gray">${r.open.shot}</span><span class="tag t-gray">${r.open.line}</span>`; r.open.badges.forEach(b=>h+=`<span class="tag t-orange">${b}</span>`);} return h; }
 const opts=(arr,v,all)=> (all?`<option value="">全部</option>`:'')+arr.map(x=>`<option ${x==v?'selected':''}>${x}</option>`).join('');
-const uniq=k=>[...new Set(RAW.map(r=>typeof k==='function'?k(r):r[k]))].filter(x=>x!=null).sort();
-
-// ---------------- 路由 ----------------
-const TITLES={A:'素材洞察（诊断）',B:'素材标签',C:'素材详情',D:'标签效果看板',E:'素材数据',F:'提示词优化建议',G:'素材对照表',S:'判断标准设置'};
+const uniq=k=>[...new Set(M().map(r=>typeof k==='function'?k(r):r[k]))].filter(x=>x!=null).sort();
+const NEW='<span class="newmark">新</span>';
 let charts=[];
-function go(p,arg){ location.hash=p+(arg?'/'+arg:''); }
-function render(){
-  charts.forEach(c=>c.dispose()); charts=[];
-  const [p,arg]=(location.hash.slice(1)||'A').split('/');
-  document.querySelectorAll('.mitem').forEach(e=>e.classList.toggle('on',e.dataset.p===p||(p==='C'&&e.dataset.p==='A')));
-  document.getElementById('htitle').textContent=TITLES[p]||'';
-  ({A:pageA,B:pageB,C:pageC,D:pageD,E:pageE,F:pageF,G:pageG,S:pageS}[p]||pageA)(arg);
-  window.scrollTo(0,0);
-}
-document.querySelectorAll('.mitem').forEach(e=>e.onclick=()=>go(e.dataset.p));
-window.onhashchange=render;
 
-// ---------------- A 素材洞察（诊断建议列） ----------------
-let FA={drama:'',mode:'',diag:'',lang:'',company:'',kw:'',sort:'spend',page:1};
+// ---------------- 素材洞察（新）列表 ----------------
+let FA={drama:'',type:'',diag:'',lang:'',company:'',kw:'',sort:'spend',page:1};
 function pageA(){
   const list=diagnose(M());
-  let L=list.filter(r=>(!FA.drama||r.drama===FA.drama)&&(!FA.mode||r.mode===FA.mode)&&(!FA.diag||r.diag===FA.diag)&&(!FA.lang||r.lang===FA.lang)&&(!FA.company||r.company===FA.company)&&(!FA.kw||r.name.includes(FA.kw)||String(r.id).includes(FA.kw)));
+  let L=list.filter(r=>(!FA.drama||r.drama===FA.drama)&&(!FA.type||r.type===FA.type)&&(!FA.diag||r.diag===FA.diag)&&(!FA.lang||r.lang===FA.lang)&&(!FA.company||r.company===FA.company)&&(!FA.kw||r.name.includes(FA.kw)||String(r.id).includes(FA.kw)));
   const sk=FA.sort; L.sort((a,b)=> sk==='cpp'?((a.cpp??1e9)-(b.cpp??1e9)): sk==='ctr'?(b.ctr-a.ctr):(b[sk]-a[sk]));
   const s=agg(L); const ps=10, pages=Math.max(1,Math.ceil(L.length/ps)); FA.page=Math.min(FA.page,pages);
-  const cnt={}; list.forEach(r=>cnt[r.diag]=(cnt[r.diag]||0)+1);
+  const cnt={}; L.forEach(r=>cnt[r.diag]=(cnt[r.diag]||0)+1);
   main.innerHTML=`
   <div class="card">
     <div class="row">
       <div class="fitem"><label>素材名称/ID</label><input id="fkw" value="${FA.kw}" placeholder="素材名称/ID"></div>
-      <div class="fitem"><label>所属短剧</label><select id="fdrama">${opts(uniq('drama'),FA.drama,1)}</select></div>
-      <div class="fitem"><label>生成方式</label><select id="fmode">${opts(uniq('mode'),FA.mode,1)}</select></div>
-      <div class="fitem"><label>诊断建议</label><select id="fdiag">${opts(Object.keys(DIAG_COLOR),FA.diag,1)}</select></div>
+      <div class="fitem"><label>剧/网文名</label><select id="fdrama">${opts(uniq('drama'),FA.drama,1)}</select></div>
+      <div class="fitem"><label>素材类型</label><select id="ftype">${opts(TYPES,FA.type,1)}</select></div>
       <div class="fitem"><label>语言</label><select id="flang">${opts(uniq('lang'),FA.lang,1)}</select></div>
       <div class="fitem"><label>企业</label><select id="fco">${opts(uniq('company'),FA.company,1)}</select></div>
-      <button class="btn" id="freset">重置</button><button class="btn primary" id="fsearch">搜索</button>
+      <div class="fitem" style="border-color:#f5b5ae"><label>诊断结果${NEW}</label><select id="fdiag">${opts(Object.keys(DIAG_COLOR),FA.diag,1)}</select></div>
+      <div style="margin-left:auto;display:flex;gap:8px"><button class="btn" id="frule">判断标准${NEW}</button><button class="btn" id="freset">重置</button><button class="btn primary" id="fsearch">搜索</button></div>
     </div>
   </div>
   <div class="card">
-    <div class="row" style="margin-bottom:12px">${Object.keys(DIAG_COLOR).map(k=>`<span class="tag ${DIAG_COLOR[k]}" style="cursor:pointer" data-d="${k}">${k} ${cnt[k]||0}</span>`).join('')}
-      <span class="gray" style="font-size:12px;margin-left:auto">诊断按「判断标准设置」里的规则实时计算，修改标准或标签后立即更新</span></div>
-    <table><thead><tr><th>预览</th><th>素材</th><th data-s="spend" style="cursor:pointer">累计消耗($) ⇅</th><th data-s="purchase" style="cursor:pointer">购买次数 ⇅</th><th data-s="cpp" style="cursor:pointer">购买成本($) ⇅</th><th data-s="ctr" style="cursor:pointer">CTR ⇅</th><th>违规次数</th><th>所属短剧</th><th>诊断建议</th><th>创建日期</th><th>操作</th></tr></thead>
-    <tbody><tr class="sum"><td></td><td>合计（${s.n} 条）</td><td class="num">${fmt(s.spend)}</td><td class="num">${fmt0(s.purchase)}</td><td class="num">${fmt(s.cpp)}</td><td class="num">${pct(s.ctr)}</td><td>${L.reduce((a,b)=>a+b.illegal,0)}</td><td>-</td><td>-</td><td>-</td><td></td></tr>
+    <div class="row" style="margin-bottom:12px">${Object.keys(DIAG_COLOR).map(k=>`<span class="tag ${DIAG_COLOR[k]}" style="cursor:pointer;${FA.diag===k?'font-weight:600;box-shadow:0 0 0 1px currentColor':''}" data-d="${k}">${k} ${cnt[k]||0}</span>`).join('')}
+      <span class="legend">带 <span class="newmark">新</span> 的是本次在现有页面上新增的内容，其余为页面原有内容</span></div>
+    <table><thead><tr><th>预览</th><th>素材</th><th data-s="spend" style="cursor:pointer">累计消耗($) ⇅</th><th data-s="purchase" style="cursor:pointer">购买次数 ⇅</th><th data-s="cpp" style="cursor:pointer">购买成本($) ⇅</th><th data-s="ctr" style="cursor:pointer">CTR ⇅</th><th>违规次数</th><th>所属短剧</th><th class="newcol">诊断结果${NEW}</th><th>创建日期</th><th>操作</th></tr></thead>
+    <tbody><tr class="sum"><td></td><td>合计（${s.n} 条）</td><td class="num">${fmt(s.spend)}</td><td class="num">${fmt0(s.purchase)}</td><td class="num">${fmt(s.cpp)}</td><td class="num">${pct(s.ctr)}</td><td>${L.reduce((a,b)=>a+b.illegal,0)}</td><td>-</td><td class="newcol">-</td><td>-</td><td></td></tr>
     ${L.slice((FA.page-1)*ps,FA.page*ps).map(r=>`<tr>
       <td><img class="thumb" src="${r.thumb}" loading="lazy"></td>
-      <td style="max-width:260px"><div>${r.name}</div><span class="tag t-blue">ID:${r.id}</span><span class="tag t-green">创建人:${r.creator}</span><div>${tagsHtml(r,false)}</div></td>
+      <td style="max-width:260px"><div>${r.name}</div><span class="tag t-blue">ID:${r.id}</span><span class="tag t-green">创建人:${r.creator}</span><div><span class="tag t-gray">${r.type}</span><span class="tag t-red">${r.lang}</span>${r.putTags.filter(t=>t.length<=12).map(t=>`<span class="tag t-gray">${t}</span>`).join('')}</div></td>
       <td class="num blue">${fmt(r.spend)}</td><td class="num">${fmt0(r.purchase)}</td><td class="num">${fmt(r.cpp)}</td><td class="num">${pct(r.ctr)}</td><td>${r.illegal}</td>
       <td style="max-width:150px">${r.drama}</td>
-      <td style="max-width:220px"><span class="tag ${DIAG_COLOR[r.diag]} diag">${r.diag}</span><div class="reason">${r.why[r.why.length-1]}</div></td>
-      <td>${r.created}</td><td><a onclick="go('C',${r.id})">详情</a></td></tr>`).join('')}
+      <td class="newcol" style="max-width:230px"><span class="tag ${DIAG_COLOR[r.diag]} diag">${r.diag}</span><div class="reason">${r.why[r.why.length-1]}</div></td>
+      <td>${r.created}</td><td style="white-space:nowrap"><a onclick="openDetail(${r.id})">详情</a>${NEW}</td></tr>`).join('')}
     </tbody></table>
     <div class="pager">共 ${L.length} 条 ${Array.from({length:pages},(_,i)=>`<span class="p ${i+1==FA.page?'on':''}" data-pg="${i+1}">${i+1}</span>`).join('')}</div>
   </div>`;
-  const rd=()=>{FA.kw=fkw.value;FA.drama=fdrama.value;FA.mode=fmode.value;FA.diag=fdiag.value;FA.lang=flang.value;FA.company=fco.value;FA.page=1;pageA();};
-  fsearch.onclick=rd; ['fdrama','fmode','fdiag','flang','fco'].forEach(i=>document.getElementById(i).onchange=rd);
-  freset.onclick=()=>{FA={drama:'',mode:'',diag:'',lang:'',company:'',kw:'',sort:'spend',page:1};pageA();};
+  const rd=()=>{FA.kw=fkw.value;FA.drama=fdrama.value;FA.type=ftype.value;FA.diag=fdiag.value;FA.lang=flang.value;FA.company=fco.value;FA.page=1;pageA();};
+  fsearch.onclick=rd; ['fdrama','ftype','fdiag','flang','fco'].forEach(i=>document.getElementById(i).onchange=rd);
+  freset.onclick=()=>{FA={drama:'',type:'',diag:'',lang:'',company:'',kw:'',sort:'spend',page:1};pageA();};
+  frule.onclick=openRule;
   document.querySelectorAll('[data-pg]').forEach(e=>e.onclick=()=>{FA.page=+e.dataset.pg;pageA();});
   document.querySelectorAll('[data-s]').forEach(e=>e.onclick=()=>{FA.sort=e.dataset.s;pageA();});
   document.querySelectorAll('[data-d]').forEach(e=>e.onclick=()=>{FA.diag=FA.diag===e.dataset.d?'':e.dataset.d;FA.page=1;pageA();});
 }
 
-// ---------------- B 素材标签（查看与人工修改） ----------------
-let FB={mode:'',edited:'',page:1};
-function pageB(){
-  let L=M().filter(r=>(!FB.mode||r.mode===FB.mode)&&(FB.edited===''||String(r.edited)===FB.edited));
-  const ps=10,pages=Math.max(1,Math.ceil(L.length/ps)); FB.page=Math.min(FB.page,pages);
-  main.innerHTML=`<div class="card"><div class="ptitle">素材标签</div>
-  <div class="psub">标签由系统自动产生：生成方式、时长、尺寸、语言、投放标签来自素材记录和名称；开头景别、首句类型、角标来自视频识别（本演示由人工看前3秒画面初判）。识别错误时可以人工修改，修改后标签效果看板和诊断建议会立即按新标签重新计算。</div>
-  <div class="row"><div class="fitem"><label>生成方式</label><select id="bmode">${opts(uniq('mode'),FB.mode,1)}</select></div>
-  <div class="fitem"><label>是否人工修改</label><select id="bed"><option value="">全部</option><option value="true" ${FB.edited==='true'?'selected':''}>已人工修改</option><option value="false" ${FB.edited==='false'?'selected':''}>系统识别</option></select></div></div></div>
-  <div class="card"><table><thead><tr><th>预览</th><th>素材</th><th>生成方式/特征</th><th>开头景别</th><th>首句类型</th><th>角标</th><th>时长</th><th>尺寸</th><th>语言</th><th>投放标签</th><th>来源</th><th>操作</th></tr></thead><tbody>
-  ${L.slice((FB.page-1)*ps,FB.page*ps).map(r=>`<tr><td><img class="thumb" src="${r.thumb}" loading="lazy"></td><td style="max-width:220px">${r.name}<br><span class="tag t-blue">ID:${r.id}</span></td>
-  <td><span class="tag t-blue">${r.mode}</span>${r.manualKw.map(k=>`<span class="tag t-purple">${k}</span>`).join('')}</td>
-  <td>${r.open.shot}</td><td>${r.open.line}</td><td>${r.open.badges.map(b=>`<span class="tag t-orange">${b}</span>`).join('')||'-'}</td>
-  <td>${r.duration}秒<br><span class="gray">${r.durBucket}</span></td><td>${r.size}</td><td>${r.lang}</td><td>${r.putTags.map(t=>`<span class="tag t-gray">${t}</span>`).join('')||'-'}</td>
-  <td>${r.edited?'<span class="tag t-orange">人工修改</span>':'<span class="tag t-green">系统识别</span>'}</td>
-  <td><a onclick="editTag(${r.id})">修改</a>${r.edited?` · <a onclick="resetTag(${r.id})">恢复</a>`:''}</td></tr>`).join('')}
-  </tbody></table><div class="pager">共 ${L.length} 条 ${Array.from({length:pages},(_,i)=>`<span class="p ${i+1==FB.page?'on':''}" data-pg="${i+1}">${i+1}</span>`).join('')}</div></div>`;
-  bmode.onchange=()=>{FB.mode=bmode.value;FB.page=1;pageB();}; bed.onchange=()=>{FB.edited=bed.value;FB.page=1;pageB();};
-  document.querySelectorAll('[data-pg]').forEach(e=>e.onclick=()=>{FB.page=+e.dataset.pg;pageB();});
-}
-function editTag(id){
-  const r=M().find(x=>x.id===id);
-  dialog.innerHTML=`<div class="dhead">修改标签 · ID ${id}<a onclick="closeD()">✕</a></div><div class="dbody">
-  <div class="frow"><label>开头景别</label><select id="eshot">${opts(SHOTS,r.open.shot)}</select></div>
-  <div class="frow"><label>首句类型</label><select id="eline">${opts(LINES,r.open.line)}</select></div>
-  <div class="frow"><label>角标</label><div class="chk">${BADGES.map(b=>`<label><input type="checkbox" name="eb" value="${b}" ${r.open.badges.includes(b)?'checked':''}>${b}</label>`).join('')}</div></div>
-  ${r.mode==='人工剪辑'?`<div class="frow"><label>剪辑特征</label><div class="chk">${KWS.map(b=>`<label><input type="checkbox" name="ek" value="${b}" ${r.manualKw.includes(b)?'checked':''}>${b}</label>`).join('')}</div></div>`:''}
-  <video src="${r.url}" controls muted style="width:180px;border-radius:4px;background:#000" preload="none" poster="${r.thumb}"></video></div>
-  <div class="dfoot"><button class="btn" onclick="closeD()">取消</button><button class="btn primary" onclick="saveTag(${id})">保存</button></div>`;
-  mask.classList.add('show');
-}
-function saveTag(id){ const v={open:{shot:eshot.value,line:eline.value,badges:[...document.querySelectorAll('[name=eb]:checked')].map(e=>e.value)}};
-  const ks=document.querySelectorAll('[name=ek]'); if(ks.length) v.manualKw=[...document.querySelectorAll('[name=ek]:checked')].map(e=>e.value);
-  TAGEDIT[id]=v; SS('tagedit',TAGEDIT); closeD(); toast('已保存，看板和诊断已按新标签更新'); render(); }
-function resetTag(id){ delete TAGEDIT[id]; SS('tagedit',TAGEDIT); toast('已恢复为系统识别'); render(); }
-function closeD(){ mask.classList.remove('show'); }
-
-// ---------------- C 素材详情 ----------------
-function pageC(id){
-  const list=diagnose(M()); const r=list.find(x=>x.id==id); if(!r){pageA();return;}
+// ---------------- 详情抽屉 ----------------
+function openDetail(id){
+  charts.forEach(c=>c.dispose()); charts=[];
+  const list=diagnose(M()); const r=list.find(x=>x.id==id); if(!r) return;
   const same=list.filter(x=>x.drama===r.drama).sort((a,b)=>(a.cpp??1e9)-(b.cpp??1e9));
   const plat=Object.keys(r.plat).filter(k=>r.plat[k]>0);
-  main.innerHTML=`<span class="back" onclick="history.back()">‹ 返回素材列表</span>
-  <div class="card" style="display:flex;gap:20px">
-    <video src="${r.url}" controls muted preload="none" poster="${r.thumb}" style="width:200px;height:356px;background:#000;border-radius:6px"></video>
-    <div style="flex:1">
-      <div class="ptitle">${r.name}</div>
-      <div style="margin:6px 0 12px">${tagsHtml(r)}<span class="tag t-gray">${r.durBucket}</span><span class="tag t-gray">${r.size}</span><span class="tag t-gray">${r.lang}</span>${r.putTags.map(t=>`<span class="tag t-gray">${t}</span>`).join('')} <a onclick="editTag(${r.id})" style="font-size:12px">修改标签</a></div>
-      <dl class="dl"><dt>投放后台ID</dt><dd>${r.id}</dd><dt>素材来源</dt><dd>${r.source}</dd><dt>创建人</dt><dd>${r.creator}</dd><dt>企业</dt><dd>${r.company}</dd><dt>所属短剧</dt><dd>${r.drama}</dd><dt>创建时间</dt><dd>${r.created}</dd>
-      <dt>素材平台对应</dt><dd>${r.link.platformMid?`素材平台素材ID ${r.link.platformMid}，片段 ${r.link.part||'-'}`:(r.link.remixId?`裂变任务编号 ${r.link.remixId}`:'无（非素材平台产出，或名称中没有编号）')}</dd></dl>
-      <div style="margin-top:14px;padding:12px;background:#f7f9fc;border-radius:6px"><span class="tag ${DIAG_COLOR[r.diag]} diag">诊断：${r.diag}</span><div class="reason" style="margin-top:6px">${r.why.map(w=>'· '+w).join('<br>')}</div></div>
+  const link=r.link.platformMid?`素材平台素材编号 ${r.link.platformMid}，片段 ${r.link.part||'-'}（从素材名称解析）`:(r.link.remixId?`裂变任务编号 ${r.link.remixId}（从素材名称解析）`:(r.type==='投放后台'?'人工上传素材，无素材平台编号':'名称中没有素材平台编号'));
+  drawer.innerHTML=`<div class="dhead">素材详情 · ID ${r.id}<a onclick="closeDetail()">✕</a></div><div class="dbody">
+  <div style="display:flex;gap:18px">
+    <video src="${r.url}" controls muted preload="none" poster="${r.thumb}" style="width:170px;height:302px;background:#000;border-radius:6px;flex:none"></video>
+    <div style="flex:1;min-width:0">
+      <div style="font-weight:600;margin-bottom:8px;word-break:break-all">${r.name}</div>
+      <div style="padding:12px;background:#f7f9fc;border-radius:6px;margin-bottom:12px"><span class="tag ${DIAG_COLOR[r.diag]} diag">诊断：${r.diag}</span><div class="reason" style="margin-top:6px">${r.why.map(w=>'· '+w).join('<br>')}</div></div>
+      <dl class="dl"><dt>素材类型</dt><dd>${r.type}</dd><dt>创建人</dt><dd>${r.creator}</dd><dt>所属短剧</dt><dd>${r.drama}</dd><dt>语言</dt><dd>${r.lang}</dd><dt>企业</dt><dd>${r.company}</dd><dt>创建时间</dt><dd>${r.created}</dd><dt>素材平台对应</dt><dd>${link}</dd></dl>
     </div>
   </div>
-  <div class="kpis" style="margin-bottom:14px">${[['累计消耗($)',fmt(r.spend)],['购买次数',fmt0(r.purchase)],['购买成本($)',fmt(r.cpp)],['点击率',pct(r.ctr)],['千次展示成本($)',fmt(r.cpm)]].map(k=>`<div class="kpi"><div class="l">${k[0]}</div><div class="v num">${k[1]}</div></div>`).join('')}</div>
-  <div class="grid2"><div class="card"><div class="ptitle">近30天脸书每日表现</div><div class="psub">柱：每日消耗；线：每日购买成本${r.decay!=null?`。近7天购买成本较前7天变化 ${r.decay>0?'+':''}${r.decay.toFixed(0)}%`:''}</div><div id="c1" class="chart"></div></div>
-  <div class="card"><div class="ptitle">各平台消耗与购买</div><table><thead><tr><th>平台</th><th>消耗($)</th><th>购买次数</th><th>购买成本($)</th></tr></thead><tbody>${plat.map(k=>`<tr><td>${k}</td><td class="num">${fmt(r.plat[k])}</td><td class="num">${r.platPurchase[k]}</td><td class="num">${r.platPurchase[k]?fmt(r.plat[k]/r.platPurchase[k]):'-'}</td></tr>`).join('')}</tbody></table>
-  <div class="ptitle" style="margin-top:16px">同剧素材对比（${same.length} 条）</div><table><thead><tr><th>素材</th><th>开头</th><th>购买成本($)</th><th>诊断</th></tr></thead><tbody>${same.slice(0,6).map(x=>`<tr ${x.id===r.id?'style="background:#ecf2ff"':''}><td style="max-width:200px"><a onclick="go('C',${x.id})">${x.name}</a></td><td>${x.open.shot}/${x.open.line}</td><td class="num">${fmt(x.cpp)}</td><td><span class="tag ${DIAG_COLOR[x.diag]}">${x.diag}</span></td></tr>`).join('')}</tbody></table></div></div>`;
+  <div class="kpis" style="grid-template-columns:repeat(4,1fr);margin-top:16px">${[['累计消耗($)',fmt(r.spend)],['购买次数',fmt0(r.purchase)],['购买成本($)',fmt(r.cpp)],['点击率',pct(r.ctr)]].map(k=>`<div class="kpi" style="background:#f7f9fc"><div class="l">${k[0]}</div><div class="v num" style="font-size:18px">${k[1]}</div></div>`).join('')}</div>
+  <div class="sec">近30天脸书每日表现</div><div class="psub" style="margin-bottom:0">柱：每日消耗；线：每日购买成本${r.decay!=null?`。近7天购买成本较前7天变化 ${r.decay>0?'+':''}${r.decay.toFixed(0)}%`:''}</div><div id="c1" class="chart" style="height:240px"></div>
+  <div class="sec">各平台消耗与购买</div><table><thead><tr><th>平台</th><th>消耗($)</th><th>购买次数</th><th>购买成本($)</th></tr></thead><tbody>${plat.map(k=>`<tr><td>${k}</td><td class="num">${fmt(r.plat[k])}</td><td class="num">${r.platPurchase[k]}</td><td class="num">${r.platPurchase[k]?fmt(r.plat[k]/r.platPurchase[k]):'-'}</td></tr>`).join('')}</tbody></table>
+  <div class="sec">同剧素材对比（${same.length} 条，按购买成本从低到高）</div><table><thead><tr><th>素材</th><th>素材类型</th><th>购买成本($)</th><th>诊断</th></tr></thead><tbody>${same.slice(0,6).map(x=>`<tr ${x.id===r.id?'style="background:#ecf2ff"':''}><td style="max-width:280px"><a onclick="openDetail(${x.id})">${x.name}</a></td><td>${x.type}</td><td class="num">${fmt(x.cpp)}</td><td><span class="tag ${DIAG_COLOR[x.diag]}">${x.diag}</span></td></tr>`).join('')}</tbody></table>
+  </div>`;
+  drawer.classList.add('show'); dmask.classList.add('show');
   const c=echarts.init(c1); charts.push(c);
-  c.setOption({tooltip:{trigger:'axis'},grid:{left:50,right:50,top:40,bottom:30},xAxis:{type:'category',data:r.daily.map(d=>d.date.slice(4,6)+'/'+d.date.slice(6))},
+  c.setOption({tooltip:{trigger:'axis'},grid:{left:50,right:50,top:36,bottom:30},xAxis:{type:'category',data:r.daily.map(d=>d.date.slice(4,6)+'/'+d.date.slice(6))},
     yAxis:[{type:'value',name:'消耗'},{type:'value',name:'购买成本'}],series:[{type:'bar',name:'消耗($)',data:r.daily.map(d=>d.spend.toFixed(2)),itemStyle:{color:'#8fb1fa'}},{type:'line',yAxisIndex:1,name:'购买成本($)',data:r.daily.map(d=>d.purchase?(d.spend/d.purchase).toFixed(2):null),itemStyle:{color:'#e9453a'},connectNulls:true}]});
 }
+function closeDetail(){ drawer.classList.remove('show'); dmask.classList.remove('show'); }
 
-// ---------------- D 标签效果看板 ----------------
-const DIMS={'生成方式':r=>r.mode,'素材来源':r=>r.source,'开头景别':r=>r.open.shot,'首句类型':r=>r.open.line,'角标':r=>r.open.badges.length?r.open.badges:['无角标'],'剪辑特征':r=>r.mode!=='人工剪辑'?null:(r.manualKw.length?r.manualKw:['常规剪辑']),'时长段':r=>r.durBucket,'尺寸':r=>r.size,'语言':r=>r.lang,'投放标签':r=>r.putTags.length?r.putTags:['无投放标签'],'企业':r=>r.company,'制作人':r=>r.creator};
-let FD={dim:'开头景别',lang:'',metric:'cpp'};
-function groupBy(list,fn){ const g={}; list.forEach(r=>{ let k=fn(r); if(k==null) return; (Array.isArray(k)?k:[k]).forEach(x=>(g[x]=g[x]||[]).push(r)); }); return g; }
-function pageD(){
-  const list=M().filter(r=>!FD.lang||r.lang===FD.lang); const all=agg(list);
-  const g=groupBy(list,DIMS[FD.dim]); const rows=Object.entries(g).map(([k,v])=>Object.assign({k},agg(v))).sort((a,b)=>(a.cpp??1e9)-(b.cpp??1e9));
-  main.innerHTML=`<div class="card"><div class="ptitle">标签效果看板</div><div class="psub">按标签分组，比较各组的购买成本和点击率。购买成本 = 组内消耗合计 ÷ 购买次数合计，点击率 = 点击合计 ÷ 展示合计，不取单条素材比率的平均。素材少于 ${RULE.minGroup} 条的分组结论仅供参考。</div>
-  <div class="row"><div class="fitem"><label>分析维度</label><select id="ddim">${opts(Object.keys(DIMS),FD.dim)}</select></div><div class="fitem"><label>语言</label><select id="dlang">${opts(uniq('lang'),FD.lang,1)}</select></div><div class="fitem"><label>图表指标</label><select id="dmet"><option value="cpp" ${FD.metric==='cpp'?'selected':''}>购买成本</option><option value="ctr" ${FD.metric==='ctr'?'selected':''}>点击率</option><option value="spend" ${FD.metric==='spend'?'selected':''}>消耗</option></select></div></div></div>
-  <div class="grid2"><div class="card"><div id="c1" class="chart" style="height:360px"></div></div>
-  <div class="card"><table><thead><tr><th>${FD.dim}</th><th>素材数</th><th>消耗($)</th><th>购买次数</th><th>购买成本($)</th><th>较整体</th><th>点击率</th></tr></thead><tbody>
-  <tr class="sum"><td>整体</td><td>${list.length}</td><td class="num">${fmt(all.spend)}</td><td class="num">${fmt0(all.purchase)}</td><td class="num">${fmt(all.cpp)}</td><td>-</td><td class="num">${pct(all.ctr)}</td></tr>
-  ${rows.map(x=>{const d=x.cpp&&all.cpp?(x.cpp/all.cpp-1)*100:null; return `<tr><td>${x.k}${x.n<RULE.minGroup?' <span class="tag t-gray">样本少</span>':''}</td><td>${x.n}</td><td class="num">${fmt(x.spend)}</td><td class="num">${fmt0(x.purchase)}</td><td class="num">${fmt(x.cpp)}</td><td class="${d==null?'':d<0?'green':'red'}">${d==null?'-':(d>0?'+':'')+d.toFixed(0)+'%'}</td><td class="num">${pct(x.ctr)}</td></tr>`}).join('')}</tbody></table></div></div>`;
-  ddim.onchange=()=>{FD.dim=ddim.value;pageD();}; dlang.onchange=()=>{FD.lang=dlang.value;pageD();}; dmet.onchange=()=>{FD.metric=dmet.value;pageD();};
-  const c=echarts.init(c1); charts.push(c); const R=rows.filter(x=>x[FD.metric]!=null);
-  c.setOption({tooltip:{trigger:'axis'},grid:{left:120,right:30,top:20,bottom:30},xAxis:{type:'value'},yAxis:{type:'category',data:R.map(x=>x.k),inverse:true},
-    series:[{type:'bar',data:R.map(x=>FD.metric==='ctr'?(x.ctr*100).toFixed(2):x[FD.metric].toFixed(2)),itemStyle:{color:p=>R[p.dataIndex].n<RULE.minGroup?'#c0c4cc':'#2f6bf5'},label:{show:true,position:'right',formatter:p=>(FD.metric==='ctr'?p.value+'%':'$'+p.value)+'（'+R[p.dataIndex].n+'条）'}}]});
+// ---------------- 判断标准弹窗 ----------------
+const RF=[['minSpend','观察门槛：累计消耗达到（美元）','低于此值标为「继续观察」'],['goodRatio','达标线：购买成本 ≤ 中位数 ×','低于此倍数为「继续放量」，同剧最低者为「复刻」'],['badRatio','偏高线：购买成本 ≥ 中位数 ×','高于此倍数判定为偏高'],['ctrLowRatio','点击率偏低：点击率 < 中位数 ×','偏高且点击率偏低为「改开头」，否则为「停止投放」'],['decayPct','衰减预警：近7天购买成本上升超过（%）','与前7天相比'],['minGroup','最少样本：比较组素材数不少于','同语言素材少于此数时改用全部素材的中位数']];
+function openRule(){
+  dialog.style.width='720px';
+  dialog.innerHTML=`<div class="dhead">判断标准<a onclick="closeD()">✕</a></div><div class="dbody">
+  <div class="psub">以下数值为演示默认值，正式标准需要素材方和投手在需求文档的「待确认表格」里共同确认。中位数按同语言、消耗达到观察门槛的素材计算。</div>
+  ${RF.map(x=>`<div class="frow"><label style="width:260px">${x[1]}</label><input type="number" step="any" id="r_${x[0]}" value="${RULE[x[0]]}" style="max-width:110px;flex:none"><span class="gray" style="margin-left:12px;font-size:12px">${x[2]}</span></div>`).join('')}
+  <div id="rprev" class="reason" style="background:#f7f9fc;padding:8px 12px;border-radius:4px"></div>
+  ${RULE_LOG.length?`<div class="sec" style="margin-top:14px">修改记录</div><div class="reason">${RULE_LOG.slice(-5).reverse().map(l=>`版本 ${l.v} · ${l.t}`).join('<br>')}</div>`:''}
+  </div><div class="dfoot"><button class="btn" id="rreset">恢复默认</button><button class="btn" onclick="closeD()">取消</button><button class="btn primary" id="rsave">保存</button></div>`;
+  mask.classList.add('show');
+  const read=()=>{ const t=Object.assign({},RULE); RF.forEach(x=>{const v=parseFloat(document.getElementById('r_'+x[0]).value); if(isFinite(v)) t[x[0]]=v;}); return t; };
+  const prev=()=>{ const c={}; diagnose(M(),read()).forEach(r=>c[r.diag]=(c[r.diag]||0)+1); rprev.textContent='按当前填写的标准，100 条素材的诊断结果：'+Object.keys(DIAG_COLOR).filter(k=>c[k]).map(k=>k+' '+c[k]).join('，'); };
+  prev(); RF.forEach(x=>document.getElementById('r_'+x[0]).oninput=prev);
+  rsave.onclick=()=>{ RULE=read(); SS('rule',RULE); RULE_LOG.push({v:RULE_LOG.length+1,t:new Date().toLocaleString('zh-CN')}); SS('rulelog',RULE_LOG); closeD(); toast('已保存，诊断结果已重新计算'); pageA(); };
+  rreset.onclick=()=>{ RF.forEach(x=>document.getElementById('r_'+x[0]).value=DEF_RULE[x[0]]); prev(); };
 }
-
-// ---------------- E 素材数据 ----------------
-let FE={tab:'source'};
-function pageE(){
-  const list=diagnose(M()); const a=agg(list);
-  const plat={}; list.forEach(r=>Object.keys(r.plat).forEach(k=>{plat[k]=plat[k]||{s:0,p:0};plat[k].s+=r.plat[k];plat[k].p+=r.platPurchase[k];}));
-  const days={}; list.forEach(r=>r.daily.forEach(d=>{days[d.date]=days[d.date]||{s:0,p:0};days[d.date].s+=d.spend;days[d.date].p+=d.purchase;}));
-  const dk=Object.keys(days).sort();
-  const tabKey={source:'素材来源',mode:'生成方式',creator:'制作人',drama:'所属短剧',diag:'诊断建议'}; const fn={source:r=>r.source,mode:r=>r.mode,creator:r=>r.creator,drama:r=>r.drama,diag:r=>r.diag}[FE.tab];
-  const rows=Object.entries(groupBy(list,fn)).map(([k,v])=>Object.assign({k},agg(v))).sort((x,y)=>y.spend-x.spend);
-  main.innerHTML=`<div class="note">${META.note} 素材范围：${META.createRange} 创建的素材；每日数据范围：${META.dailyRange}。</div>
-  <div class="kpis" style="margin-bottom:14px">${[['素材数',a.n],['累计消耗($)',fmt(a.spend)],['购买次数',fmt0(a.purchase)],['购买成本($)',fmt(a.cpp)],['点击率',pct(a.ctr)]].map(k=>`<div class="kpi"><div class="l">${k[0]}</div><div class="v num">${k[1]}</div></div>`).join('')}</div>
-  <div class="grid2"><div class="card"><div class="ptitle">近30天每日消耗与购买成本（脸书）</div><div id="c1" class="chart"></div></div>
-  <div class="card"><div class="ptitle">各平台</div><table><thead><tr><th>平台</th><th>消耗($)</th><th>占比</th><th>购买次数</th><th>购买成本($)</th></tr></thead><tbody>${Object.entries(plat).filter(x=>x[1].s>0).map(([k,v])=>`<tr><td>${k}</td><td class="num">${fmt(v.s)}</td><td>${(v.s/a.spend*100).toFixed(1)}%</td><td class="num">${fmt0(v.p)}</td><td class="num">${v.p?fmt(v.s/v.p):'-'}</td></tr>`).join('')}</tbody></table></div></div>
-  <div class="card"><div class="tabs">${Object.entries(tabKey).map(([k,v])=>`<div class="${FE.tab===k?'on':''}" data-t="${k}">按${v}</div>`).join('')}</div>
-  <table><thead><tr><th>${tabKey[FE.tab]}</th><th>素材数</th><th>消耗($)</th><th>购买次数</th><th>购买成本($)</th><th>点击率</th><th>千次展示成本($)</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x.k}</td><td>${x.n}</td><td class="num">${fmt(x.spend)}</td><td class="num">${fmt0(x.purchase)}</td><td class="num">${fmt(x.cpp)}</td><td class="num">${pct(x.ctr)}</td><td class="num">${fmt(x.cpm)}</td></tr>`).join('')}</tbody></table></div>`;
-  document.querySelectorAll('[data-t]').forEach(e=>e.onclick=()=>{FE.tab=e.dataset.t;pageE();});
-  const c=echarts.init(c1); charts.push(c);
-  c.setOption({tooltip:{trigger:'axis'},grid:{left:60,right:50,top:40,bottom:30},xAxis:{type:'category',data:dk.map(d=>d.slice(4,6)+'/'+d.slice(6))},yAxis:[{type:'value'},{type:'value'}],
-   series:[{type:'bar',name:'消耗($)',data:dk.map(d=>days[d].s.toFixed(2)),itemStyle:{color:'#8fb1fa'}},{type:'line',yAxisIndex:1,name:'购买成本($)',data:dk.map(d=>days[d].p?(days[d].s/days[d].p).toFixed(2):null),itemStyle:{color:'#e9453a'}}]});
-}
-
-// ---------------- F 提示词优化建议 ----------------
-function buildSugg(){
-  const list=M(); const ai=list.filter(r=>r.source!=='人工上传'||r.mode!=='人工剪辑'); const out=[];
-  const cmp=(title,pool,fn,area)=>{ const g=Object.entries(groupBy(pool,fn)).map(([k,v])=>Object.assign({k},agg(v))).filter(x=>x.cpp&&x.n>=RULE.minGroup).sort((a,b)=>a.cpp-b.cpp);
-    if(g.length<2) return; const best=g[0], worst=g[g.length-1]; const d=(1-best.cpp/worst.cpp)*100; if(d<10) return;
-    out.push({key:title+best.k+worst.k,title,area,best,worst,d,all:g}); };
-  cmp('AI素材的生成方式',ai.filter(r=>r.mode.startsWith('AI')),r=>r.mode,'任务类型选择');
-  cmp('AI素材的时长',ai.filter(r=>r.mode.startsWith('AI')),r=>r.durBucket,'目标时长');
-  cmp('开头景别（全部素材）',list,r=>r.open.shot,'片段截取规则：开头画面');
-  cmp('首句类型（全部素材）',list,r=>r.open.line,'片段截取规则：第一句台词');
-  cmp('角标（全部素材）',list,r=>r.open.badges.length?r.open.badges:['无角标'],'包装模板：角标');
-  cmp('尺寸（全部素材）',list,r=>r.size,'输出规格');
-  cmp('人工剪辑特征（供AI参考）',list.filter(r=>r.mode==='人工剪辑'),r=>r.manualKw.length?r.manualKw:['常规剪辑'],'可借鉴的人工剪辑手法');
-  return out;
-}
-function pageF(){
-  const S=buildSugg(); const st={'待评估':'t-gray','已采纳':'t-green','不采纳':'t-red'};
-  main.innerHTML=`<div class="card"><div class="ptitle">提示词优化建议</div><div class="psub">素材平台按内置提示词产出素材。本页把投放数据里效果差异明显的标签整理成提示词修改方向，交给素材平台开发和提示词负责人评估。建议只在两组都有至少 ${RULE.minGroup} 条素材、购买成本相差 10% 以上时生成；数据只能说明相关，采纳后需要小批量对照验证。</div>
-  <div class="note">当前看不到素材平台的内置提示词原文，所以只给出修改方向和依据，不改写提示词本身。</div><button class="btn primary" id="fexp">导出建议表格</button></div>
-  <div class="card">${S.length?S.map(s=>{const v=SUGG[s.key]||{status:'待评估',note:''}; return `<div class="sugg">
-    <h4>${s.title} <span class="tag t-blue">影响：${s.area}</span> <span class="tag ${st[v.status]}">${v.status}</span></h4>
-    <div class="reason">「${s.best.k}」购买成本 $${fmt(s.best.cpp)}（${s.best.n} 条，消耗 $${fmt0(s.best.spend)}），比「${s.worst.k}」的 $${fmt(s.worst.cpp)}（${s.worst.n} 条）低 ${s.d.toFixed(0)}%。<br>
-    建议方向：提示词里「${s.area}」部分优先产出「${s.best.k}」，减少「${s.worst.k}」。<br>
-    全部分组：${s.all.map(x=>`${x.k} $${fmt(x.cpp)}（${x.n}条）`).join('；')}</div>
-    <div class="row" style="margin-top:8px"><textarea id="n_${btoa(encodeURIComponent(s.key)).slice(0,12)}" rows="1" placeholder="备注（如：已和开发确认，下周调整）" style="flex:1">${v.note}</textarea>
-    <button class="btn sm ok" data-k="${encodeURIComponent(s.key)}" data-v="已采纳">采纳</button><button class="btn sm no" data-k="${encodeURIComponent(s.key)}" data-v="不采纳">不采纳</button><button class="btn sm" data-k="${encodeURIComponent(s.key)}" data-v="待评估">重置</button></div></div>`}).join(''):'<div class="gray">当前标准下没有差异足够明显的分组。</div>'}</div>`;
-  fexp.onclick=()=>{ const rows=[['建议','影响的提示词部分','效果较好分组','购买成本','素材数','效果较差分组','购买成本','素材数','差异','状态','备注']];
-    S.forEach(s=>{const v=SUGG[s.key]||{status:'待评估',note:''}; rows.push([s.title,s.area,s.best.k,s.best.cpp.toFixed(2),s.best.n,s.worst.k,s.worst.cpp.toFixed(2),s.worst.n,s.d.toFixed(0)+'%',v.status,v.note]);});
-    const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');
-    const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'})); a.download='提示词优化建议.csv'; a.click(); toast('已导出'); };
-  document.querySelectorAll('[data-k]').forEach(e=>e.onclick=()=>{ const k=decodeURIComponent(e.dataset.k); const n=document.getElementById('n_'+btoa(encodeURIComponent(k)).slice(0,12));
-    SUGG[k]={status:e.dataset.v,note:n?n.value:''}; SS('sugg',SUGG); toast('已保存：'+e.dataset.v); pageF(); });
-}
-
-// ---------------- G 素材对照表 ----------------
-let FG={st:''};
-function pageG(){
-  const list=M().filter(r=>r.mode!=='人工剪辑');
-  const conf=r=>r.link.platformMid?'确定':(r.link.remixId?'疑似':'未匹配');
-  const state=r=>MAPSTATE[r.id]||(conf(r)==='确定'?'自动匹配':'待确认');
-  const L=list.filter(r=>!FG.st||state(r)===FG.st);
-  const c={}; list.forEach(r=>c[state(r)]=(c[state(r)]||0)+1);
-  main.innerHTML=`<div class="card"><div class="ptitle">素材对照表</div><div class="psub">记录投放后台素材ID与素材平台素材ID的对应关系，用于把投放效果回传到素材平台的任务和提示词。当前对应关系从投放后台的素材名称里解析：AI素材名称中含有「素材平台素材编号_part片段序号」或「_rx裂变任务编号」。正式上线后改为素材平台同步时直接传入编号，不再依赖名称。</div>
-  <div class="note">名称里解析出的编号尚未在素材平台逐条核对（当前账号在素材平台只能看到自己的任务），所以「确定」也需要上线前抽检。</div>
-  <div class="row">${['自动匹配','待确认','已确认','已驳回'].map(k=>`<span class="tag ${k==='已驳回'?'t-red':k==='已确认'?'t-green':k==='待确认'?'t-orange':'t-blue'}" style="cursor:pointer" data-st="${k}">${k} ${c[k]||0}</span>`).join('')}<span class="tag t-gray" style="cursor:pointer" data-st="">全部 ${list.length}</span></div></div>
-  <div class="card"><table><thead><tr><th>投放后台ID</th><th>素材名称</th><th>生成方式</th><th>素材平台素材ID</th><th>片段序号</th><th>裂变任务编号</th><th>匹配依据</th><th>可信度</th><th>状态</th><th>操作</th></tr></thead><tbody>
-  ${L.map(r=>`<tr><td>${r.id}</td><td style="max-width:240px">${r.name}</td><td>${r.mode}</td><td>${r.link.platformMid||'-'}</td><td>${r.link.part||'-'}</td><td>${r.link.remixId||'-'}</td><td>${r.link.platformMid||r.link.remixId?'名称解析':'名称中无编号'}</td>
-  <td><span class="tag ${conf(r)==='确定'?'t-green':conf(r)==='疑似'?'t-orange':'t-red'}">${conf(r)}</span></td><td>${state(r)}</td>
-  <td><a onclick="setMap(${r.id},'已确认')">确认</a> · <a onclick="setMap(${r.id},'已驳回')" class="red">驳回</a>${MAPSTATE[r.id]?` · <a onclick="setMap(${r.id},null)">撤销</a>`:''}</td></tr>`).join('')}</tbody></table></div>`;
-  document.querySelectorAll('[data-st]').forEach(e=>e.onclick=()=>{FG.st=e.dataset.st;pageG();});
-}
-function setMap(id,v){ if(v) MAPSTATE[id]=v; else delete MAPSTATE[id]; SS('map',MAPSTATE); toast(v?'已'+v.slice(1):'已撤销'); pageG(); }
-
-// ---------------- S 判断标准设置 ----------------
-function pageS(){
-  const f=[['minSpend','观察门槛：累计消耗达到（美元）','消耗低于此值的素材标为「继续观察」'],['goodRatio','达标线：购买成本 ≤ 中位数 ×','低于此倍数为「继续放量」，同剧最低者为「复刻」'],['badRatio','偏高线：购买成本 ≥ 中位数 ×','高于此倍数判定为偏高'],['ctrLowRatio','点击率偏低：点击率 < 中位数 ×','购买成本偏高且点击率偏低时为「改开头」，否则为「停止投放」'],['decayPct','衰减预警：近7天购买成本上升超过（%）','与前7天相比'],['minGroup','最少样本：分组素材数不少于','少于此数的分组标为「样本少」']];
-  main.innerHTML=`<div class="card" style="max-width:820px"><div class="ptitle">判断标准设置</div><div class="psub">以下数值为演示默认值，正式标准需要素材方和投手在需求文档的「待确认表格」里共同确认。保存后诊断建议、看板和提示词建议立即按新标准重新计算。中位数按同语言、消耗达到观察门槛的素材计算。</div>
-  ${f.map(x=>`<div class="frow"><label style="width:300px">${x[1]}</label><input type="number" step="any" id="r_${x[0]}" value="${RULE[x[0]]}" style="max-width:140px"><span class="gray" style="margin-left:12px;font-size:12px">${x[2]}</span></div>`).join('')}
-  <div class="row" style="margin-top:8px"><button class="btn primary" id="rsave">保存</button><button class="btn" id="rreset">恢复默认</button><span id="rprev" class="gray" style="font-size:12px"></span></div></div>`;
-  const prev=()=>{ const c={}; diagnose(M()).forEach(r=>c[r.diag]=(c[r.diag]||0)+1); rprev.textContent='当前结果：'+Object.entries(c).map(([k,v])=>k+' '+v).join('，'); };
-  prev();
-  rsave.onclick=()=>{ f.forEach(x=>RULE[x[0]]=parseFloat(document.getElementById('r_'+x[0]).value)); SS('rule',RULE); toast('已保存，诊断已重新计算'); prev(); };
-  rreset.onclick=()=>{ RULE=Object.assign({},DEF_RULE); SS('rule',RULE); pageS(); toast('已恢复默认'); };
-}
-const main=document.getElementById('main'), mask=document.getElementById('mask'), dialog=document.getElementById('dialog');
+function closeD(){ mask.classList.remove('show'); }
+const main=document.getElementById('main'), mask=document.getElementById('mask'), dialog=document.getElementById('dialog'), drawer=document.getElementById('drawer'), dmask=document.getElementById('dmask');
 mask.onclick=e=>{ if(e.target===mask) closeD(); };
-render();
+dmask.onclick=closeDetail;
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeD(); closeDetail(); } });
+pageA();
 </script>
 </body>
 </html>
